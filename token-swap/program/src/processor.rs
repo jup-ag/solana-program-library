@@ -19,18 +19,17 @@ use {
     solana_program::{
         account_info::{next_account_info, AccountInfo},
         clock::Clock,
-        decode_error::DecodeError,
         entrypoint::ProgramResult,
         instruction::Instruction,
         msg,
         program::invoke_signed,
-        program_error::{PrintProgramError, ProgramError},
+        program_error::ProgramError,
         program_option::COption,
         pubkey::Pubkey,
         sysvar::Sysvar,
     },
-    spl_token_2022::{
-        check_spl_token_program_account,
+    spl_token_2022_interface::{
+        check_program_account,
         error::TokenError,
         extension::{
             mint_close_authority::MintCloseAuthority, transfer_fee::TransferFeeConfig,
@@ -50,7 +49,7 @@ impl Processor {
         token_program_id: &Pubkey,
     ) -> Result<Account, SwapError> {
         if account_info.owner != token_program_id
-            && check_spl_token_program_account(account_info.owner).is_err()
+            && check_program_account(account_info.owner).is_err()
         {
             Err(SwapError::IncorrectTokenProgramId)
         } else {
@@ -66,7 +65,7 @@ impl Processor {
         token_program_id: &Pubkey,
     ) -> Result<Mint, SwapError> {
         if account_info.owner != token_program_id
-            && check_spl_token_program_account(account_info.owner).is_err()
+            && check_program_account(account_info.owner).is_err()
         {
             Err(SwapError::IncorrectTokenProgramId)
         } else {
@@ -82,7 +81,7 @@ impl Processor {
         owner: &Pubkey,
         token_program_id: &Pubkey,
     ) -> Result<StateWithExtensions<'a, Mint>, SwapError> {
-        if owner != token_program_id && check_spl_token_program_account(owner).is_err() {
+        if owner != token_program_id && check_program_account(owner).is_err() {
             Err(SwapError::IncorrectTokenProgramId)
         } else {
             StateWithExtensions::<Mint>::unpack(account_data).map_err(|_| SwapError::ExpectedMint)
@@ -113,7 +112,7 @@ impl Processor {
         let authority_signature_seeds = [&swap_bytes[..32], &[bump_seed]];
         let signers = &[&authority_signature_seeds[..]];
 
-        let ix = spl_token_2022::instruction::burn(
+        let ix = spl_token_2022_interface::instruction::burn(
             token_program.key,
             burn_account.key,
             mint.key,
@@ -122,7 +121,7 @@ impl Processor {
             amount,
         )?;
 
-        invoke_signed_wrapper::<TokenError>(
+        invoke_signed_wrapper(
             &ix,
             &[burn_account, mint, authority, token_program],
             signers,
@@ -142,7 +141,7 @@ impl Processor {
         let swap_bytes = swap.to_bytes();
         let authority_signature_seeds = [&swap_bytes[..32], &[bump_seed]];
         let signers = &[&authority_signature_seeds[..]];
-        let ix = spl_token_2022::instruction::mint_to(
+        let ix = spl_token_2022_interface::instruction::mint_to(
             token_program.key,
             mint.key,
             destination.key,
@@ -151,7 +150,7 @@ impl Processor {
             amount,
         )?;
 
-        invoke_signed_wrapper::<TokenError>(
+        invoke_signed_wrapper(
             &ix,
             &[mint, destination, authority, token_program],
             signers,
@@ -174,7 +173,7 @@ impl Processor {
         let swap_bytes = swap.to_bytes();
         let authority_signature_seeds = [&swap_bytes[..32], &[bump_seed]];
         let signers = &[&authority_signature_seeds[..]];
-        let ix = spl_token_2022::instruction::transfer_checked(
+        let ix = spl_token_2022_interface::instruction::transfer_checked(
             token_program.key,
             source.key,
             mint.key,
@@ -184,7 +183,7 @@ impl Processor {
             amount,
             decimals,
         )?;
-        invoke_signed_wrapper::<TokenError>(
+        invoke_signed_wrapper(
             &ix,
             &[source, mint, destination, authority, token_program],
             signers,
@@ -1255,17 +1254,13 @@ fn to_u64(val: u128) -> Result<u64, SwapError> {
     val.try_into().map_err(|_| SwapError::ConversionFailure)
 }
 
-fn invoke_signed_wrapper<T>(
+fn invoke_signed_wrapper(
     instruction: &Instruction,
     account_infos: &[AccountInfo],
     signers_seeds: &[&[&[u8]]],
 ) -> Result<(), ProgramError>
-where
-    T: 'static + PrintProgramError + DecodeError<T> + FromPrimitive + Error,
 {
-    invoke_signed(instruction, account_infos, signers_seeds).inspect_err(|err| {
-        err.print::<T>();
-    })
+    invoke_signed(instruction, account_infos, signers_seeds)
 }
 
 #[cfg(test)]
@@ -1292,7 +1287,7 @@ mod tests {
         solana_sdk::account::{
             create_account_for_test, create_is_signer_account_infos, Account as SolanaAccount,
         },
-        spl_token_2022::{
+        spl_token_2022_interface::{
             error::TokenError,
             extension::{
                 transfer_fee::{instruction::initialize_transfer_fee_config, TransferFee},
@@ -2381,7 +2376,7 @@ mod tests {
         let authority_info = (&mut authority).into();
         let token_program_info = (&mut token_program).into();
 
-        let err = invoke_signed_wrapper::<TokenError>(
+        let err = invoke_signed_wrapper(
             &ix,
             &[
                 mint_info,

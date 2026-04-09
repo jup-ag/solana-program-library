@@ -14,7 +14,7 @@ use {
         program_pack::{IsInitialized, Pack, Sealed},
         pubkey::Pubkey,
     },
-    spl_token_2022::{
+    spl_token_2022_interface::{
         extension::StateWithExtensions,
         state::{Account, AccountState},
     },
