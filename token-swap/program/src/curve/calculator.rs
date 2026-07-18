@@ -536,6 +536,7 @@ pub mod test {
     }
 
     prop_compose! {
+        /// Generates a positive total and a strictly smaller intermediate value.
         pub fn total_and_intermediate(max_value: u64)(total in 1..max_value)
                         (intermediate in 1..total, total in Just(total))
                         -> (u64, u64) {

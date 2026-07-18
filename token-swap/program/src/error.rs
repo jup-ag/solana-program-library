@@ -1,11 +1,8 @@
 //! Error types
 
 use {
-    num_derive::FromPrimitive,
-    solana_decode_error::DecodeError,
-    solana_msg::msg,
-    solana_program_error::ProgramError,
-    thiserror::Error,
+    num_derive::FromPrimitive, solana_decode_error::DecodeError, solana_msg::msg,
+    solana_program_error::ProgramError, thiserror::Error,
 };
 
 /// Errors that may be returned by the TokenSwap program.

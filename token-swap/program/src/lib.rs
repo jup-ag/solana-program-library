@@ -17,4 +17,16 @@ mod entrypoint;
 // version
 pub use solana_program;
 
+pub(crate) fn get_clock(
+) -> Result<solana_program::clock::Clock, solana_program::program_error::ProgramError> {
+    #[cfg(test)]
+    return Ok(solana_program::clock::Clock::default());
+
+    #[cfg(not(test))]
+    {
+        use solana_program::sysvar::Sysvar;
+        solana_program::clock::Clock::get()
+    }
+}
+
 solana_program::declare_id!("SwapsVeCiPHMUAtzQWZw7RjsKjgCjhwU55QGu4U1Szw");

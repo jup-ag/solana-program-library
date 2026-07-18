@@ -18,7 +18,6 @@ use {
     num_traits::FromPrimitive,
     solana_program::{
         account_info::{next_account_info, AccountInfo},
-        clock::Clock,
         entrypoint::ProgramResult,
         instruction::Instruction,
         msg,
@@ -26,10 +25,9 @@ use {
         program_error::ProgramError,
         program_option::COption,
         pubkey::Pubkey,
-        sysvar::Sysvar,
     },
     spl_token_2022_interface::{
-        check_program_account,
+        check_spl_token_program_account,
         error::TokenError,
         extension::{
             mint_close_authority::MintCloseAuthority, transfer_fee::TransferFeeConfig,
@@ -49,7 +47,7 @@ impl Processor {
         token_program_id: &Pubkey,
     ) -> Result<Account, SwapError> {
         if account_info.owner != token_program_id
-            && check_program_account(account_info.owner).is_err()
+            && check_spl_token_program_account(account_info.owner).is_err()
         {
             Err(SwapError::IncorrectTokenProgramId)
         } else {
@@ -65,7 +63,7 @@ impl Processor {
         token_program_id: &Pubkey,
     ) -> Result<Mint, SwapError> {
         if account_info.owner != token_program_id
-            && check_program_account(account_info.owner).is_err()
+            && check_spl_token_program_account(account_info.owner).is_err()
         {
             Err(SwapError::IncorrectTokenProgramId)
         } else {
@@ -81,7 +79,7 @@ impl Processor {
         owner: &Pubkey,
         token_program_id: &Pubkey,
     ) -> Result<StateWithExtensions<'a, Mint>, SwapError> {
-        if owner != token_program_id && check_program_account(owner).is_err() {
+        if owner != token_program_id && check_spl_token_program_account(owner).is_err() {
             Err(SwapError::IncorrectTokenProgramId)
         } else {
             StateWithExtensions::<Mint>::unpack(account_data).map_err(|_| SwapError::ExpectedMint)
@@ -150,11 +148,7 @@ impl Processor {
             amount,
         )?;
 
-        invoke_signed_wrapper(
-            &ix,
-            &[mint, destination, authority, token_program],
-            signers,
-        )
+        invoke_signed_wrapper(&ix, &[mint, destination, authority, token_program], signers)
     }
 
     /// Issue a spl_token `Transfer` instruction.
@@ -458,7 +452,7 @@ impl Processor {
             if let Ok(transfer_fee_config) = source_mint.get_extension::<TransferFeeConfig>() {
                 amount_in.saturating_sub(
                     transfer_fee_config
-                        .calculate_epoch_fee(Clock::get()?.epoch, amount_in)
+                        .calculate_epoch_fee(crate::get_clock()?.epoch, amount_in)
                         .ok_or(SwapError::FeeCalculationFailure)?,
                 )
             } else {
@@ -497,7 +491,10 @@ impl Processor {
                 if let Ok(transfer_fee_config) = source_mint.get_extension::<TransferFeeConfig>() {
                     source_amount_swapped.saturating_add(
                         transfer_fee_config
-                            .calculate_inverse_epoch_fee(Clock::get()?.epoch, source_amount_swapped)
+                            .calculate_inverse_epoch_fee(
+                                crate::get_clock()?.epoch,
+                                source_amount_swapped,
+                            )
                             .ok_or(SwapError::FeeCalculationFailure)?,
                     )
                 } else {
@@ -519,7 +516,7 @@ impl Processor {
             {
                 amount_out.saturating_sub(
                     transfer_fee_config
-                        .calculate_epoch_fee(Clock::get()?.epoch, amount_out)
+                        .calculate_epoch_fee(crate::get_clock()?.epoch, amount_out)
                         .ok_or(SwapError::FeeCalculationFailure)?,
                 )
             } else {
@@ -1258,8 +1255,7 @@ fn invoke_signed_wrapper(
     instruction: &Instruction,
     account_infos: &[AccountInfo],
     signers_seeds: &[&[&[u8]]],
-) -> Result<(), ProgramError>
-{
+) -> Result<(), ProgramError> {
     invoke_signed(instruction, account_infos, signers_seeds)
 }
 
@@ -1365,6 +1361,7 @@ mod tests {
             }
             SUCCESS
         }
+
     }
 
     fn test_syscall_stubs() {
@@ -1655,10 +1652,11 @@ mod tests {
             let user_transfer_key = Pubkey::new_unique();
             let source_token_program_id = self.get_token_program_id(swap_source_key);
             let destination_token_program_id = self.get_token_program_id(swap_destination_key);
+            let user_source_program_id = user_source_account.owner;
             // approve moving from user source account
             do_process_instruction(
                 approve(
-                    source_token_program_id,
+                    &user_source_program_id,
                     user_source_key,
                     &user_transfer_key,
                     user_key,
@@ -6901,8 +6899,13 @@ mod tests {
                 _pool_key,
                 _pool_account,
             ) = accounts.setup_token_accounts(&user_key, &swapper_key, initial_a, initial_b, 0);
+            let expected_error = if token_a_program_id == token_b_program_id {
+                TokenError::MintMismatch.into()
+            } else {
+                ProgramError::IncorrectProgramId
+            };
             assert_eq!(
-                Err(TokenError::MintMismatch.into()),
+                Err(expected_error),
                 accounts.swap(
                     &swapper_key,
                     &token_b_key,
